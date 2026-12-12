@@ -58,6 +58,59 @@ describe.each(fixtures)('%s', (encoding, english, chinese) => {
       truncated: false,
     })
   })
+
+  it('keeps absolute UTF-16 ranges and full byte frequencies on every page', async () => {
+    const text = '\ufeffusing\r\n\t 👩🏽‍💻안녕하세요 你好 e\u0301 ☕️ 🇨🇳 🐉\ud800x\udc00\n                end'
+    const full = await analyzeDirect(text, encoding, Infinity)
+    const histogram = Array<number>(8).fill(0)
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true })
+    let end = 0
+    for (const token of full.tokens) {
+      histogram[Math.min(8, token.bytes.length) - 1]++
+      const start = end
+      end += decoder.decode(Uint8Array.from(token.bytes), { stream: true }).length
+      expect(token).toMatchObject({ start, end, text: text.slice(start, end) })
+    }
+    expect(end).toBe(text.length)
+    expect(histogram[7]).toBeGreaterThan(0)
+    expect(full.histogram).toEqual(histogram)
+    expect(full.truncated).toBe(false)
+    for (const size of [1, 3, 11]) {
+      for (let offset = 0; offset < full.count; offset += size) {
+        const page = await analyzeDirect(text, encoding, size, offset)
+        expect(page).toEqual({
+          count: full.count,
+          tokens: full.tokens.slice(offset, offset + size),
+          histogram,
+          truncated: true,
+        })
+      }
+    }
+  })
+
+  it('allows empty, oversized, negative and out-of-range pages', async () => {
+    expect(await analyzeDirect('', encoding, 2, 15)).toEqual({
+      count: 0,
+      tokens: [],
+      histogram: Array(8).fill(0),
+      truncated: false,
+    })
+    const text = 'Hello, world!'
+    const full = await analyzeDirect(text, encoding)
+    expect(await analyzeDirect(text, encoding, 100, -10)).toEqual(full)
+    expect(await analyzeDirect(text, encoding, Infinity, 1)).toEqual({
+      ...full,
+      tokens: full.tokens.slice(1),
+      truncated: true,
+    })
+    for (const offset of [full.count, full.count + 1000]) {
+      expect(await analyzeDirect(text, encoding, 50, offset)).toEqual({
+        ...full,
+        tokens: [],
+        truncated: true,
+      })
+    }
+  })
 })
 
 it('assigns a split four-byte character to the token that completes it', async () => {
@@ -67,7 +120,14 @@ it('assigns a split four-byte character to the token that completes it', async (
     { id: 19044, text: '🙂', bytes: [153, 130], start: 0, end: 2 },
   ])
   const partial = await analyzeDirect('🙂', 'cl100k_base', 1)
-  expect(partial).toEqual({ count: 2, tokens: result.tokens.slice(0, 1), truncated: true })
+  expect(partial).toEqual({
+    count: 2,
+    tokens: result.tokens.slice(0, 1),
+    histogram: [0, 2, 0, 0, 0, 0, 0, 0],
+    truncated: true,
+  })
+  const second = await analyzeDirect('🙂', 'cl100k_base', 1, 1)
+  expect(second).toEqual({ ...partial, tokens: result.tokens.slice(1) })
 })
 
 describe('worker client', () => {
@@ -86,6 +146,24 @@ describe('worker client', () => {
     vi.unstubAllGlobals()
     vi.resetModules()
     TestWorker.instances.length = 0
+  })
+
+  it('forwards page offsets and handles empty documents without starting a worker', async () => {
+    vi.stubGlobal('Worker', TestWorker)
+    const { analyze } = await import('../src/engine/client.ts')
+    expect(await analyze('', 'cl100k_base')).toEqual(await analyzeDirect('', 'cl100k_base'))
+    expect(TestWorker.instances).toHaveLength(0)
+    const response = analyze('🙂', 'cl100k_base', 1, undefined, 1)
+    const worker = TestWorker.instances[0]
+    expect(worker.postMessage).toHaveBeenCalledWith({
+      text: '🙂',
+      encoding: 'cl100k_base',
+      limit: 1,
+      offset: 1,
+    })
+    const page = await analyzeDirect('🙂', 'cl100k_base', 1, 1)
+    worker.onmessage?.({ data: { result: page } })
+    await expect(response).resolves.toEqual(page)
   })
 
   it('discards cancelled work before transferring a queued input', async () => {

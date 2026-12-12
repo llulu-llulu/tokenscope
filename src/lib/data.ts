@@ -61,6 +61,7 @@ export const chars = (text: string) => Array.from(text).length
 export const byteLength = (text: string) => new TextEncoder().encode(text).length
 
 export function usage(count: number, budget: number) {
+  if (budget === 0) return count === 0 ? '0%' : '已超限'
   const percent = (count / budget) * 100
   if (percent > 0 && percent < 0.01) return '<0.01%'
   if (percent < 100 && percent > 99.99) return '<100%'

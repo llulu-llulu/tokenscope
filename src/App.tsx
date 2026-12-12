@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { CircleHelp, Files, GitCompareArrows, Moon, ScanText, ShieldCheck, Sun } from 'lucide-react'
-import { Help, IconButton, SettingsModal, type Settings } from './ui'
+import { Help, IconButton, SettingsModal } from './ui'
 import type { Encoding } from './engine/types'
+import { readPreferences } from './lib/settings'
 import { examples } from './lib/data'
 import Lab from './Lab'
 import Compare from './Compare'
@@ -17,30 +18,18 @@ function activePage() {
 }
 function prefs() {
   try {
-    const p = JSON.parse(localStorage.getItem('tokenscope:preferences') || '{}')
-    if (
-      Number.isInteger(p.budget) &&
-      p.budget >= 1 &&
-      p.budget <= 1e8 &&
-      Number.isFinite(p.price) &&
-      p.price >= 0 &&
-      p.price <= 1e6
-    )
-      return { dark: p.dark === true, budget: p.budget as number, price: p.price as number }
+    return readPreferences(localStorage.getItem('tokenscope:preferences'))
   } catch {
-    /* Settings are optional in storage-restricted contexts. */
+    return readPreferences(null)
   }
-  return { dark: false, budget: 128000, price: 2.5 }
 }
 export default function App() {
   const [page, setPage] = useState(activePage)
   const [encoding, setEncoding] = useState<Encoding>('o200k_base')
   const [text, setText] = useState(examples.中英混合)
-  const [settings, setSettings] = useState<Settings>(() => {
-    const { budget, price } = prefs()
-    return { budget, price }
-  })
-  const [dark, setDark] = useState(() => prefs().dark)
+  const [initial] = useState(prefs)
+  const [settings, setSettings] = useState(initial.settings)
+  const [dark, setDark] = useState(initial.dark)
   const [modal, setModal] = useState<'settings' | 'help'>()
   const [notice, setNotice] = useState<{ note: string }>()
 
@@ -59,7 +48,15 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     try {
-      localStorage.setItem('tokenscope:preferences', JSON.stringify({ ...settings, dark }))
+      localStorage.setItem(
+        'tokenscope:preferences',
+        JSON.stringify({
+          budget: settings.budget,
+          reserve: settings.reserve,
+          price: settings.price,
+          dark,
+        }),
+      )
     } catch {
       /* optional */
     }

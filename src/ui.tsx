@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Check, ChevronDown, Copy, Download, Layers3, X, type LucideIcon } from 'lucide-react'
 import type { Encoding } from './engine/types'
-import { encodings, vocabHint } from './lib/data'
+import { makeSettings, type Settings } from './lib/settings'
+import { encodings, vocabHint, nf } from './lib/data'
 
 export type Notify = (note: string) => void
-export type Settings = { budget: number; price: number }
+export type { Settings } from './lib/settings'
 export type ViewProps = {
   encoding: Encoding
   setEncoding: (value: Encoding) => void
@@ -246,13 +247,15 @@ export function SettingsModal({
   close: () => void
 }) {
   const [budget, setBudget] = useState(String(settings.budget))
+  const [reserve, setReserve] = useState(String(settings.reserve))
+  const remaining = Number(budget) - Number(reserve)
   const [price, setPrice] = useState(String(settings.price))
   return (
     <Dialog title="预算设置" close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          onSave({ budget: Number(budget), price: Number(price) })
+          onSave(makeSettings(Number(budget), Number(reserve), Number(price)))
           close()
         }}
       >
@@ -280,6 +283,34 @@ export function SettingsModal({
               {n === 1000000 ? '1M' : n.toLocaleString('en-US')}
             </button>
           ))}
+        </div>
+        <label>
+          预留给输出和系统消息（Tokens）
+          <input
+            type="number"
+            min={0}
+            max={Math.max(0, Number(budget))}
+            required
+            step={1}
+            value={reserve}
+            onChange={(e) => setReserve(e.target.value)}
+            aria-describedby="input-room"
+          />
+        </label>
+        <div
+          className={remaining < 0 ? 'reserve-info danger' : 'reserve-info'}
+          id="input-room"
+          aria-live="polite"
+        >
+          {remaining < 0 ? (
+            '预留数量不能超过上下文预算'
+          ) : budget && reserve && Number.isInteger(remaining) ? (
+            <>
+              可用输入预算 <strong>{nf(remaining)} Tokens</strong>
+            </>
+          ) : (
+            '请填写完整的整数预算'
+          )}
         </div>
         <label>
           每百万输入 Token 单价（美元）
@@ -311,7 +342,8 @@ export function Help({ close }: { close: () => void }) {
       <h3>怎样查看原始字节？</h3>
       <p>
         颜色只用于区分相邻 Token。点选色块固定详情，用左右方向键切换。一个字符可能跨越多个
-        Token，前面的字节片段用 ◌ 表示，完整字符出现在最后一段。↵ 表示换行。
+        Token，前面的字节片段用 ◌ 表示，完整字符出现在最后一段。↵ 表示换行。超过 2,000 个 Token
+        后可翻页或跳到指定序号，长度分布始终统计全文。
       </p>
       <h3>数据会去哪里？</h3>
       <p>

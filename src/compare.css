@@ -1,0 +1,23 @@
+.compare .json-tools .menu-list {
+  left: auto;
+  right: 0;
+}
+
+@media (max-width: 900px) {
+  .compare .json-tools .btn {
+    padding: 0 3px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .compare .json-tools .btn svg:first-child {
+    display: none;
+  }
+}
+
+@media (max-width: 390px) {
+  .compare .panel-head .tag {
+    margin-left: 0;
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+}

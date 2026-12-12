@@ -1,4 +1,5 @@
 import type { Analysis, AnalyzeRequest, AnalyzeResponse, Encoding } from './types.ts'
+import { emptyAnalysis } from './page.ts'
 import TokenizerWorker from './worker.ts?worker'
 
 interface Job {
@@ -58,16 +59,17 @@ export function analyze(
   encoding: Encoding,
   limit = 2000,
   signal?: AbortSignal,
+  offset = 0,
 ): Promise<Analysis> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     if (text.length === 0) {
-      resolve({ count: 0, tokens: [], truncated: false })
+      resolve(emptyAnalysis(limit))
       return
     }
 
     const job: Job = {
-      request: { text, encoding, limit },
+      request: { text, encoding, limit, offset },
       resolve,
       reject,
       detach: () => signal?.removeEventListener('abort', abort),

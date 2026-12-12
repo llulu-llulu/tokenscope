@@ -1,4 +1,6 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import Budget from './Budget'
+import Viewer from './TokenViewer'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownToLine,
   CaseSensitive,
@@ -8,19 +10,14 @@ import {
   Coins,
   FileText,
   Gauge,
-  Hash,
   Layers,
-  MousePointer2,
-  PanelTop,
-  Pin,
   Settings2,
   Trash2,
   Upload,
   Undo2,
-  X,
 } from 'lucide-react'
 import { analyze } from './engine/client'
-import type { Analysis, Encoding, Token } from './engine/types'
+import type { Analysis, Encoding } from './engine/types'
 import { useAnalysis } from './useAnalysis'
 import {
   byteLength,
@@ -37,12 +34,10 @@ import {
   vocabHint,
 } from './lib/data'
 import { csv, download, fileTypes, message, readText } from './lib/files'
-import { CopyButton, Heading, IconButton, Menu, type Notify, type ViewProps } from './ui'
+import { prepareTextarea } from './lib/selection'
+import { CopyButton, Heading, IconButton, Menu, type ViewProps } from './ui'
 
 type Props = ViewProps & { text: string; setText: (value: string) => void }
-type Mode = '分词' | 'ID' | '字节'
-const modes: Mode[] = ['分词', 'ID', '字节']
-
 function Stats({
   text,
   count,
@@ -50,7 +45,7 @@ function Stats({
   configure,
 }: Pick<Props, 'text' | 'settings' | 'configure'> & { count?: number }) {
   const length = useMemo(() => chars(text), [text])
-  const { budget, price } = settings
+  const { inputBudget: budget, price, reserve } = settings
   return (
     <div className="stats card">
       <div>
@@ -90,7 +85,8 @@ function Stats({
         </span>
         <div>
           <div className="sub" title={'按 ' + nf(budget) + ' Tokens 的自定义预算计算'}>
-            上下文占用 <IconButton label="设置上下文预算" icon={Settings2} onClick={configure} />
+            {reserve ? '输入预算占用' : '上下文占用'}{' '}
+            <IconButton label="设置上下文预算" icon={Settings2} onClick={configure} />
           </div>
           <strong className={(count ?? 0) > budget ? 'danger' : ''}>
             {count == null ? '—' : usage(count, budget)}
@@ -107,22 +103,28 @@ function Editor({
   setText,
   notify,
   encoding,
-}: Pick<Props, 'text' | 'setText' | 'notify' | 'encoding'>) {
-  const [previous, setPrevious] = useState<string>()
+  previous,
+  setPrevious,
+}: Pick<Props, 'text' | 'setText' | 'notify' | 'encoding'> & {
+  previous?: string
+  setPrevious: (value?: string) => void
+}) {
   const [selection, setSelection] = useState('')
+  const source = useMemo(() => prepareTextarea(text), [text])
   const { data: selected } = useAnalysis(selection, encoding)
   const area = useRef<HTMLTextAreaElement>(null)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
+    setSelection('')
     const field = area.current!
-    const update = () => setSelection(field.value.slice(field.selectionStart, field.selectionEnd))
+    const update = () => setSelection(source.slice(field.selectionStart, field.selectionEnd))
     field.addEventListener('select', update)
     field.addEventListener('selectionchange', update)
     return () => {
       field.removeEventListener('select', update)
       field.removeEventListener('selectionchange', update)
     }
-  }, [])
+  }, [source])
   const [drag, setDrag] = useState(false)
   const rows = useMemo(() => text.split(/\r\n?|\n/).length, [text])
   function replace(source: string) {
@@ -199,7 +201,7 @@ function Editor({
         aria-label="输入文本"
         spellCheck={false}
         autoCapitalize="off"
-        value={text}
+        value={source.value}
         placeholder="在这里输入、粘贴文本，或拖入 UTF-8 文件…"
         onChange={(e) => {
           if (e.target.value.length > limit) {
@@ -258,182 +260,6 @@ function Editor({
   )
 }
 
-function showToken(t: Token, mode: Mode) {
-  if (mode === 'ID') return String(t.id)
-  if (mode === '字节') return readHex(t.bytes)
-  if (!t.text) return '◌'
-  if (/^ +$/.test(t.text)) return '·'.repeat(t.text.length)
-  return t.text.replaceAll('\t', '⇥').replaceAll('\r', '␍').replaceAll('\n', '↵')
-}
-
-function TokenList({ data, mode }: { data: Analysis; mode: Mode }) {
-  const { tokens } = data
-  const [pinned, pin] = useState<number>()
-  const [hover, point] = useState<number>()
-  const index = pinned ?? hover
-  const current = index == null ? undefined : tokens[index]
-  return (
-    <>
-      <TokenButtons data={data} mode={mode} pinned={pinned} pin={pin} point={point} />
-      <div className="panel-foot detail">
-        {current ? (
-          <>
-            <span className="identifier" title={'UTF-16 [' + current.start + ', ' + current.end + ')'}>
-              {pinned != null ? <Pin size={14} /> : <Hash size={14} />}
-              {(index ?? 0) + 1}
-            </span>
-            <span>
-              ID <b>{current.id}</b>
-            </span>
-            <code title={readHex(current.bytes)}>{readHex(current.bytes)}</code>
-            <span>{current.bytes.length} B</span>
-            {pinned != null && (
-              <IconButton
-                label="解除固定"
-                icon={X}
-                onClick={() => {
-                  point(undefined)
-                  pin(undefined)
-                }}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <MousePointer2 size={14} />
-            悬停查看详情，点击固定 Token
-          </>
-        )}
-      </div>
-    </>
-  )
-}
-
-// Updating the hover details must not rebuild thousands of token buttons.
-const TokenButtons = memo(function TokenButtons({
-  data,
-  mode,
-  pinned,
-  pin,
-  point,
-}: {
-  data: Analysis
-  mode: Mode
-  pinned?: number
-  pin: (i?: number) => void
-  point: (i?: number) => void
-}) {
-  const { tokens, truncated } = data
-  const [focusIndex, setFocusIndex] = useState(0)
-  function onKey(e: KeyboardEvent<HTMLButtonElement>, i: number) {
-    if (e.key === 'Escape') pin(undefined)
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault()
-      const next = i + (e.key === 'ArrowRight' ? 1 : -1)
-      if (next < 0 || next >= tokens.length) return
-      if (pinned != null) pin(next)
-      e.currentTarget.parentElement
-        ?.querySelector<HTMLButtonElement>('[data-index="' + next + '"]')
-        ?.focus()
-    }
-  }
-  return (
-    <>
-      <div
-        className={'token-pane ' + (mode === '分词' ? 'words' : 'codes')}
-        data-testid="tokens"
-        onMouseLeave={() => point(undefined)}
-      >
-        {tokens.map((token, i) => {
-          const label = showToken(token, mode)
-          const breaks = mode === '分词' ? Math.min(2, token.text.split('\n').length - 1) : 0
-          return (
-            <Fragment key={i}>
-              <button
-                type="button"
-                className={'tok c' + (i % 6)}
-                aria-label={'第 ' + (i + 1) + ' 个 Token，ID ' + token.id + '，' + label}
-                aria-pressed={pinned === i}
-                data-index={i}
-                tabIndex={i === (pinned ?? focusIndex) ? 0 : -1}
-                onMouseEnter={() => point(i)}
-                onFocus={() => {
-                  setFocusIndex(i)
-                  point(i)
-                }}
-                onBlur={() => point(undefined)}
-                onKeyDown={(e) => onKey(e, i)}
-                onClick={() => pin(i === pinned ? undefined : i)}
-              >
-                {label}
-              </button>
-              {breaks >= 1 && <br />}
-              {breaks === 2 && <span className="line-break" />}
-            </Fragment>
-          )
-        })}
-        {truncated && <div className="note">预览前 {nf(tokens.length)} 个 Token，导出可查看全部。</div>}
-      </div>
-    </>
-  )
-})
-
-function Viewer({
-  data,
-  notify,
-  error,
-  retry,
-}: {
-  data?: Analysis
-  notify: Notify
-  error?: string
-  retry: () => void
-}) {
-  const [mode, setMode] = useState<Mode>('分词')
-  const copy =
-    data?.tokens
-      .map((t) => (mode === '分词' ? t.text : showToken(t, mode)))
-      .join(mode === '分词' ? '' : ' ') ?? ''
-  return (
-    <article className="card viewer">
-      <div className="panel-head">
-        <h2>
-          <PanelTop />
-          Token 可视化
-        </h2>
-        <div className="tools">
-          <div className="segments">
-            {modes.map((name) => (
-              <button key={name} onClick={() => setMode(name)} aria-pressed={mode === name}>
-                {name}
-              </button>
-            ))}
-          </div>
-          <CopyButton label={'复制' + mode + '预览'} content={copy} notify={notify} />
-        </div>
-      </div>
-      {data?.tokens.length ? (
-        <TokenList key={mode} data={data} mode={mode} />
-      ) : (
-        <div className="placeholder" role="status">
-          {error ? (
-            <>
-              {error}
-              <button className="btn" onClick={retry}>
-                重试
-              </button>
-            </>
-          ) : data ? (
-            '输入文本后，分词结果会出现在这里。'
-          ) : (
-            '正在分析…'
-          )}
-        </div>
-      )}
-    </article>
-  )
-}
-
 function Charts({
   counts,
   data,
@@ -448,7 +274,7 @@ function Charts({
   retry: () => void
 }) {
   const max = Math.max(1, ...counts.map((n) => n ?? 0))
-  const freq = distribution(data?.tokens ?? [])
+  const freq = data?.histogram ?? distribution(data?.tokens ?? [])
   const peak = Math.max(...freq, 1)
   const [under, setUnder] = useState<number>()
   return (
@@ -488,10 +314,7 @@ function Charts({
             <ChartColumn />
             Token 长度分布
           </h2>
-          <span>
-            {data?.truncated ? '前 ' + nf(data.tokens.length) + ' 个 · ' : ''}
-            {under == null ? '按 UTF-8 字节数' : freq[under] + ' 个 Token'}
-          </span>
+          <span>{under == null ? '按 UTF-8 字节数' : freq[under] + ' 个 Token'}</span>
         </div>
         <div
           className="histogram"
@@ -520,13 +343,14 @@ function Charts({
 export default function Lab({ text, setText, active, ...props }: Props & { active: boolean }) {
   const { encoding, notify } = props
   const value = active ? text : ''
+  const [previous, setPrevious] = useState<string>()
   const [exporting, setExporting] = useState(false)
   const results = [
     useAnalysis(value, 'o200k_base', encoding === 'o200k_base' ? previewLimit : 0),
     useAnalysis(value, 'cl100k_base', encoding === 'cl100k_base' ? previewLimit : 0),
     useAnalysis(value, 'p50k_base', encoding === 'p50k_base' ? previewLimit : 0),
   ]
-  const { data, error, retry } = results[encodings.indexOf(encoding)]
+  const { data, lastCount, error, retry } = results[encodings.indexOf(encoding)]
   const counts = results.map((r) => r.data?.count)
   async function exportData(type: 'json' | 'csv') {
     if (!data || exporting) return
@@ -535,7 +359,7 @@ export default function Lab({ text, setText, active, ...props }: Props & { activ
       const { tokens, count } = data.truncated ? await analyze(text, encoding, data.count) : data
       const output =
         type === 'json'
-          ? { encoding, text, count, tokens }
+          ? { encoding, text, count, tokens, histogram: data.histogram, settings: props.settings }
           : csv([
               ['index', 'id', 'text_json', 'hex', 'start_utf16', 'end_utf16'],
               ...tokens.map((t, i) => [
@@ -569,9 +393,36 @@ export default function Lab({ text, setText, active, ...props }: Props & { activ
         </div>
       )}
       <Stats {...props} text={text} count={data?.count} />
+      {active && !error && (
+        <Budget
+          {...props}
+          count={lastCount ?? 0}
+          pending={!data}
+          text={text}
+          apply={(newText) => {
+            setPrevious(text)
+            setText(newText)
+            notify('已截取，可在输入框下方撤销')
+          }}
+        />
+      )}
       <div className="pair workspace">
-        <Editor encoding={encoding} text={text} setText={setText} notify={notify} />
-        <Viewer data={data} notify={notify} error={error} retry={retry} />
+        <Editor
+          previous={previous}
+          setPrevious={setPrevious}
+          encoding={encoding}
+          text={text}
+          setText={setText}
+          notify={notify}
+        />
+        <Viewer
+          data={data}
+          text={value}
+          encoding={encoding}
+          notify={notify}
+          error={error}
+          retry={retry}
+        />
       </div>
       <Charts
         {...props}

@@ -2,6 +2,7 @@ import { useDeferredValue, useMemo, useState } from 'react'
 import {
   ArrowLeftRight,
   ArrowRight,
+  Braces,
   Diff,
   RotateCcw,
   ScanText,
@@ -9,11 +10,21 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
+import { compactJson } from './lib/compact'
 import { diffText } from './lib/diff'
 import { afterDemo, beforeDemo, dollar, limit, nf, usage } from './lib/data'
 import { csv, download } from './lib/files'
-import { CopyButton, Heading, IconButton, type ViewProps } from './ui'
+import { CopyButton, Heading, IconButton, Menu, type ViewProps } from './ui'
 import { useAnalysis } from './useAnalysis'
+import './compare.css'
+
+const jsonDemo = `{
+  "task": "用中文介绍天体",
+  "name": "Orion Nebula",
+  "tags": ["星云", "深空摄影"],
+  "id": 9007199254740993,
+  "distance_m": 1.27e+19
+}`
 
 export default function Compare({
   active,
@@ -30,6 +41,19 @@ export default function Compare({
     setBefore(nextA)
     setAfter(nextB)
   }
+  function compact() {
+    const result = compactJson(before)
+    if (result === null) {
+      notify('版本 A 的 JSON 格式有误，未修改版本 B')
+      return
+    }
+    if (result === after) {
+      notify('版本 B 已是精简结果')
+      return
+    }
+    replace(before, result)
+    notify('已将精简后的 JSON 写入版本 B')
+  }
   const [a, b] = [
     useAnalysis(active ? before : '', encoding),
     useAnalysis(active ? after : '', encoding),
@@ -40,7 +64,7 @@ export default function Compare({
   const l = a.data?.count,
     r = b.data?.count
   const delta = l != null && r != null ? r - l : null
-  const { budget, price } = settings
+  const { inputBudget: budget, price, reserve } = settings
   const label =
     a.error || b.error
       ? '分词失败'
@@ -147,6 +171,29 @@ export default function Compare({
                   <span className="tag">{count == null ? '…' : nf(count)} Tokens</span>
                 </h2>
                 <div className="tools">
+                  {name === 'A' && (
+                    <Menu
+                      className="sample json-tools"
+                      title="JSON"
+                      label="JSON 工具"
+                      icon={Braces}
+                      items={[
+                        {
+                          label: '精简 JSON',
+                          hint: '移除 A 中字符串外的空白，写入 B',
+                          onClick: compact,
+                        },
+                        {
+                          label: '载入 JSON 示例',
+                          hint: '将同一份示例载入 A 和 B',
+                          onClick: () => {
+                            replace(jsonDemo, jsonDemo)
+                            notify('示例已载入，点击「精简 JSON」查看差异')
+                          },
+                        },
+                      ]}
+                    />
+                  )}
                   <CopyButton content={value} label={'复制版本 ' + name} notify={notify} />
                   <IconButton
                     icon={Trash2}
@@ -177,7 +224,8 @@ export default function Compare({
                 ) : (
                   <>
                     <span className={count != null && count > budget ? 'danger' : ''}>
-                      上下文占用 {count == null ? '—' : usage(count, budget)}
+                      {reserve ? '输入预算占用' : '上下文占用'}{' '}
+                      {count == null ? '—' : usage(count, budget)}
                     </span>
                     <button className="link-btn" title="设置单价与预算" onClick={configure}>
                       预估输入费用 {count == null ? '—' : dollar(count, price)} <Settings2 size={14} />

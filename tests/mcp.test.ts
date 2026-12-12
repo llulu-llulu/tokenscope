@@ -18,7 +18,21 @@ afterAll(async () => {
 
 it('advertises only local, read-only analysis with input and output schemas', async () => {
   const { tools } = await client.listTools()
+  expect(client.getServerVersion()?.version).toBe('1.1.0')
   expect(tools.map((t) => t.name).sort()).toEqual(['compare_prompts', 'count_tokens'])
+  const count = tools.find((t) => t.name === 'count_tokens')
+  expect(count?.inputSchema).toMatchObject({
+    type: 'object',
+    required: ['text'],
+    properties: {
+      text: { type: 'string' },
+      encoding: { default: 'o200k_base' },
+      budget: { type: 'integer', minimum: 0 },
+      reserve: { type: 'integer', minimum: 0 },
+    },
+  })
+  expect(count?.outputSchema?.required).not.toContain('reserve')
+  expect(count?.outputSchema?.required).not.toContain('inputBudget')
   for (const tool of tools) {
     expect(tool.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false })
     expect(tool.inputSchema.required).not.toContain('encoding')
@@ -42,6 +56,23 @@ it('checks exact and zero budgets without echoing the input', async () => {
     expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(report) }])
   }
 })
+
+it.each([
+  { text: '你好，世界！', tokens: 4, budget: 6, reserve: 2, inputBudget: 4, overBudget: false },
+  { text: '你好，世界！', tokens: 4, budget: 6, reserve: 3, inputBudget: 3, overBudget: true },
+  { text: '你好', tokens: 1, budget: 6, reserve: 6, inputBudget: 0, overBudget: true },
+  { text: '', tokens: 0, budget: 0, reserve: 0, inputBudget: 0, overBudget: false },
+])(
+  'checks $tokens input tokens against budget $budget with reserve $reserve',
+  async ({ text, ...expected }) => {
+    const result = await client.callTool({
+      name: 'count_tokens',
+      arguments: { text, budget: expected.budget, reserve: expected.reserve },
+    })
+    expect(result.structuredContent).toEqual({ encoding: 'o200k_base', ...expected })
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }])
+  },
+)
 
 it('uses the chosen vocabulary for both inputs and handles an empty baseline', async () => {
   const result = await client.callTool({
@@ -74,6 +105,10 @@ it('rejects invalid arguments and oversize text without returning the prompt', a
     { text, encoding: 'unknown' },
     { text, budget: -1 },
     { text, budget: 1.5 },
+    { text, reserve: 0 },
+    { text, budget: 1, reserve: 2 },
+    { text, budget: 1, reserve: -1 },
+    { text, budget: 1, reserve: 0.5 },
     { text, path: 'irrelevant' },
     { text: text + '🙂'.repeat(50_000) },
   ]) {

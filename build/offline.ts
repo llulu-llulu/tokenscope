@@ -40,6 +40,7 @@ function worker(files: string[], version: string) {
   return `const scope = self.registration.scope
 const prefix = 'tokenscope:' + encodeURIComponent(scope) + ':'
 const cacheName = prefix + '${version}'
+const index = scope + 'index.html'
 const assets = new Set(${JSON.stringify(files)}.map(path => new URL(path, scope).href))
 
 self.addEventListener('install', event => {
@@ -59,7 +60,14 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request
   if (request.method !== 'GET' || request.headers.has('range')) return
-  const url = request.url === scope ? scope + 'index.html' : request.url
+  let url = request.url
+  // Only the two entry-page URLs may have arbitrary navigation parameters.
+  // Keep query strings out of the cache and match all other assets exactly.
+  if (request.mode === 'navigate') {
+    const page = new URL(url)
+    page.search = page.hash = ''
+    if (page.href === scope || page.href === index) url = index
+  }
   if (!assets.has(url)) return
   event.respondWith(caches.match(url, {cacheName}).then(hit => hit || fetch(request)))
 })

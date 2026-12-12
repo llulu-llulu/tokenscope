@@ -115,3 +115,56 @@ it('shows help interactively and requires a path for non-piped budget checks', a
   expect((await runCommand([], input, true)).stdout).toContain('--budget')
   await expect(runCommand(['-b', '10'], input, true)).rejects.toThrow('路径')
 })
+
+it.each([
+  [3, 1, 'hello world', 2, 0],
+  [3, 2, 'hello world', 2, 2],
+  [0, 0, '', 0, 0],
+  [2, 2, 'hello', 1, 2],
+  [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1, 'hello', 1, 0],
+] as const)(
+  'checks the full input against budget %i minus reserve %i',
+  async (budget, reserve, text, totalTokens, status) => {
+    const result = await run(['--json', '-b', String(budget), '--reserve', String(reserve)], text)
+    expect(result.status).toBe(status)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      budget,
+      reserve,
+      inputBudget: budget - reserve,
+      totalTokens,
+      overBudget: status === 2,
+    })
+  },
+)
+
+it('limits the displayed rows without changing totals, order, or budget status', async () => {
+  const dir = fixture()
+  writeFileSync(join(dir, 'short.md'), 'hello')
+  writeFileSync(join(dir, 'long.md'), 'hello world')
+  const result = await run([dir, '--budget', '3', '--reserve', '1', '--top', '1'])
+  expect(result.status).toBe(2)
+  expect(result.stdout).toContain('long.md')
+  expect(result.stdout).not.toContain('short.md')
+  expect(result.stdout).toContain('另有 1 项计入合计')
+  expect(result.stdout).toContain('合计 3 tokens · 16 字节')
+  expect(result.stdout).toContain('预算 3 tokens · 预留 1 tokens · 输入上限 2 tokens · 超出 1 tokens')
+  const full = await run([dir, '--budget', '3'])
+  expect(full.stdout).toContain('预算 3 tokens · 剩余 0 tokens')
+  expect(await run([dir, '--budget', '3', '--top', '10'])).toEqual(full)
+})
+
+it('rejects invalid allocations, invalid listing limits, and truncated JSON requests', async () => {
+  for (const args of [
+    ['--reserve', '0'],
+    ['--reserve', '3', '--budget', '2'],
+    ['--budget', '2', '--reserve=-1'],
+    ['--budget', '3', '--reserve', '0.2'],
+    ['--budget', '9007199254740992'],
+    ['--top', '0'],
+    ['--top', '1e1'],
+    ['--top', '9007199254740992'],
+    ['--top', '1', '--json'],
+  ]) {
+    await expect(run(args, 'hello')).rejects.toThrow(/--(reserve|budget|top)/)
+  }
+})

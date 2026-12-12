@@ -8,8 +8,11 @@
 # 管道输入，printf 不会追加换行
 printf '你好' | npm run -s tokens -- --encoding cl100k_base
 
-# 按 Token 数从多到少排列，检查所有文件的合计
-npm run -s tokens -- --budget 8192 src/engine cli/README.md
+# 预留 2,048 个 Token 给输出。检查全部输入，只展示用量最高的 3 项
+npm run -s tokens -- --budget 8192 --reserve 2048 --top 3 src/engine cli/README.md
+
+# 通过格式串插入换行，用单引号保留正文中的百分号、美元符和双引号
+printf '%s\n%s' '进度 80%' '请解释 "$HOME"' | npm run -s tokens -- -b 64 --reserve 32
 
 # 把标准输入和文件作为两份独立文本进行统计
 printf '请解释这段代码' | npm run -s tokens -- - src/engine/direct.ts
@@ -38,17 +41,21 @@ printf '你好' | npm run -s tokens -- --json --budget 1
 
 ```yaml
 - name: Check prompt budget
-  run: npm run -s tokens -- --encoding o200k_base --budget 8192 prompts/
+  run: npm run -s tokens -- --encoding o200k_base --budget 8192 --reserve 2048 prompts/
 ```
 
-| 选项             | 作用                                                    |
-| ---------------- | ------------------------------------------------------- |
-| `-e, --encoding` | 选择 `o200k_base`（默认）、`cl100k_base` 或 `p50k_base` |
-| `-b, --budget`   | 设置总预算，接受非负安全整数。等于上限时通过            |
-| `-j, --json`     | 向标准输出写入一行 JSON。未设预算时 `budget` 为 `null`  |
-| `-h, --help`     | 显示简要用法                                            |
+| 选项             | 作用                                                          |
+| ---------------- | ------------------------------------------------------------- |
+| `-e, --encoding` | 选择 `o200k_base`（默认）、`cl100k_base` 或 `p50k_base`       |
+| `-b, --budget`   | 设置总预算，接受非负安全整数。等于上限时通过                  |
+| `--reserve`      | 从 `--budget` 中预留 Token。接受 0 到总预算之间的整数，含两端 |
+| `--top`          | 列出用量最高的前 N 项，N 为正整数。不能与 `--json` 同用       |
+| `-j, --json`     | 向标准输出写入一行 JSON。未设预算时 `budget` 为 `null`        |
+| `-h, --help`     | 显示简要用法                                                  |
 
-**退出码**为 `0` 时检查通过，`2` 表示超出预算并保留完整报告，`1` 表示参数或输入有误，错误写到标准错误流。
+上例的输入上限为 6,144 个 Token（8,192 − 2,048）。`--top` 只影响列表长度，预算检查仍覆盖全部输入。指定 `--reserve` 后，JSON 报告会增加预留量 `reserve` 和输入上限 `inputBudget`，`totalTokens` 仍只统计实际输入。
+
+**退出码**为 `0` 时检查通过，`2` 表示输入超过上限并输出报告，`1` 表示参数或输入有误，错误写到标准错误流。
 
 ## 统计范围
 

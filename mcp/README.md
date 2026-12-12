@@ -42,6 +42,8 @@ TokenScope 通过本机标准输入和输出提供两个只读 MCP 工具。服�
 | `count_tokens`    | `{"text":"你好，世界！","budget":3}`       | 共 4 个 Token，`overBudget` 为 `true`。预算可省略，必须为非负安全整数，恰好达到预算时通过。 |
 | `compare_prompts` | `{"before":"你好，世界！","after":"你好"}` | 从 4 个降至 1 个，`delta` 为 -3，`changePercent` 为 -75。                                   |
 
+`count_tokens` 的可选参数 `budget` 表示总预算，`reserve` 表示为输出预留的 Token 数。两者都必须是非负安全整数。传入 `reserve` 时必须同时提供 `budget`，且预留量不能超过总预算。服务会返回 `reserve` 和剩余输入预算 `inputBudget`，后者等于 `budget - reserve`。只有输入 Token 数超过剩余预算，`overBudget` 才为 `true`。省略 `reserve` 时沿用原有返回格式，使用全部预算检查输入。
+
 `delta` 等于修改后减去修改前的 Token 数。`changePercent` 以修改前为基准，四舍五入到两位小数。修改前为空时返回 `null`。同一结果会同时出现在 `structuredContent` 和 JSON 文本中。
 
 ## 本机验证
@@ -52,12 +54,19 @@ TokenScope 通过本机标准输入和输出提供两个只读 MCP 工具。服�
 npm run -s mcp <<'JSON'
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"example","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"count_tokens","arguments":{"text":"你好，世界！","budget":3}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"count_tokens","arguments":{"text":"你好，世界！","budget":6,"reserve":3}}}
 JSON
 ```
 
 编号为 2 的响应应包含以下 `structuredContent`。
 
 ```json
-{ "encoding": "o200k_base", "tokens": 4, "budget": 3, "overBudget": true }
+{
+  "encoding": "o200k_base",
+  "tokens": 4,
+  "budget": 6,
+  "overBudget": true,
+  "reserve": 3,
+  "inputBudget": 3
+}
 ```

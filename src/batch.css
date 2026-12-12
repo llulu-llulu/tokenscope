@@ -1,0 +1,144 @@
+.batch-controls,
+.batch-check,
+.batch-failures,
+.batch-share {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.batch-controls {
+  padding: 10px 22px;
+  background: color-mix(in srgb, var(--tint) 34%, var(--paper));
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 13px;
+}
+.batch-controls small {
+  font-size: 12px;
+}
+.batch-controls small::before {
+  content: '·';
+  margin-right: 10px;
+}
+.batch-check {
+  min-width: 0;
+  cursor: pointer;
+  min-height: 30px;
+}
+.batch-controls .batch-check {
+  color: var(--ink);
+  font-weight: 580;
+}
+.batch-check input {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+}
+.batch-check span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-check svg {
+  color: var(--muted);
+}
+.batch-sort {
+  position: relative;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.batch-sort svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.batch-sort svg:first-child {
+  left: 10px;
+}
+.batch-sort svg:last-child {
+  right: 9px;
+}
+.batch-sort select {
+  appearance: none;
+  padding: 0 28px 0 32px;
+  height: 32px;
+  font: inherit;
+  background: var(--paper);
+  color: var(--body);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.batch-sort select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.batch-failures {
+  flex-wrap: wrap;
+}
+.batch-failures .link-btn {
+  color: var(--accent);
+}
+.report .file-row.excluded {
+  color: var(--muted);
+}
+.report .file-row:not(.labels):hover {
+  background: color-mix(in srgb, var(--shade) 60%, var(--paper));
+}
+.report .file-row:last-child {
+  border-radius: 0 0 14px 14px;
+}
+.batch-share {
+  justify-content: flex-end;
+}
+.batch-track {
+  width: min(43%, 80px);
+  background: var(--rule);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.batch-track span {
+  display: block;
+  background: var(--bar0);
+  height: 5px;
+  border-radius: inherit;
+}
+@media (max-width: 735px) {
+  .batch-controls {
+    padding: 8px 12px;
+    gap: 8px;
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+  .batch-controls small,
+  .batch-share .batch-track {
+    display: none;
+  }
+  .batch-sort select {
+    font-size: 12px;
+    padding-right: 24px;
+  }
+  .batch-failures.error-line {
+    padding: 0 12px 12px;
+    font-size: 12px;
+  }
+  .report .file-row .batch-check {
+    gap: 6px;
+  }
+}
+@media (max-width: 505px) {
+  .batch-check svg,
+  .batch-sort svg:first-child {
+    display: none;
+  }
+  .batch-sort select {
+    padding-left: 8px;
+  }
+  .batch-check {
+    gap: 6px;
+  }
+}

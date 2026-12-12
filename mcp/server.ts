@@ -19,28 +19,48 @@ function report(data: Record<string, string | number | boolean | null>): CallToo
 }
 
 export function createServer() {
-  const server = new McpServer({ name: 'tokenscope', version: '1.0.0' })
+  const server = new McpServer({ name: 'tokenscope', version: '1.1.0' })
   server.registerTool(
     'count_tokens',
     {
       description:
-        'Count input tokens in plain text, excluding message framing. Optionally check a budget.',
+        'Count plain text tokens, excluding message framing. Optionally reserve output tokens from a total budget.',
       annotations,
-      inputSchema: z.strictObject({
-        text: prompt,
-        encoding: encoding.default('o200k_base'),
-        budget: count.optional(),
-      }),
-      outputSchema: { encoding, tokens: count, budget: count.nullable(), overBudget: z.boolean() },
+      inputSchema: z
+        .strictObject({
+          text: prompt,
+          encoding: encoding.default('o200k_base'),
+          budget: count.optional().describe('Total token budget, including any output reserve.'),
+          reserve: count
+            .optional()
+            .describe('Reserved output tokens. Requires budget and cannot exceed it.'),
+        })
+        .refine(
+          ({ budget, reserve }) => reserve === undefined || (budget !== undefined && reserve <= budget),
+          {
+            path: ['reserve'],
+            message: 'A reserve requires a budget at least as large as the reserve.',
+          },
+        ),
+      outputSchema: {
+        encoding,
+        tokens: count,
+        budget: count.nullable(),
+        overBudget: z.boolean(),
+        reserve: count.optional(),
+        inputBudget: count.optional(),
+      },
     },
-    async ({ text, encoding, budget }) => {
+    async ({ text, encoding, budget, reserve }) => {
       const { count: tokens } = await analyzeDirect(text, encoding, 0)
-      return report({
+      const inputBudget = budget === undefined ? null : budget - (reserve ?? 0)
+      const result = {
         encoding,
         tokens,
         budget: budget ?? null,
-        overBudget: budget != null && tokens > budget,
-      })
+        overBudget: inputBudget !== null && tokens > inputBudget,
+      }
+      return report(reserve === undefined ? result : { ...result, reserve, inputBudget })
     },
   )
   server.registerTool(

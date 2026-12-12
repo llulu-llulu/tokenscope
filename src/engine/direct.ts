@@ -1,5 +1,6 @@
 import { GptEncoding } from 'gpt-tokenizer/GptEncoding'
-import type { Analysis, Encoding, Token } from './types.ts'
+import { emptyAnalysis, readPage } from './page.ts'
+import type { Analysis, Encoding } from './types.ts'
 
 // The same rank table powers BPE and byte inspection. Keeping literal imports
 // lets the bundler give each vocabulary its own lazy chunk.
@@ -11,11 +12,15 @@ const vocabularies = {
 
 const cache = new Map<Encoding, GptEncoding>()
 const plainText = { disallowedSpecial: new Set<string>() }
-const encoder = new TextEncoder()
 
-/** Run in a browser worker or Node. A limit of 0 skips token materialization. */
-export async function analyzeDirect(text: string, encoding: Encoding, limit = 2000): Promise<Analysis> {
-  if (text.length === 0) return { count: 0, tokens: [], truncated: false }
+/** Offset is a zero-based token index. A limit of 0 skips the histogram and token materialization. */
+export async function analyzeDirect(
+  text: string,
+  encoding: Encoding,
+  limit = 2000,
+  offset = 0,
+): Promise<Analysis> {
+  if (text.length === 0) return emptyAnalysis(limit)
 
   const { default: ranks } = await vocabularies[encoding]()
   let tokenizer = cache.get(encoding)
@@ -36,19 +41,5 @@ export async function analyzeDirect(text: string, encoding: Encoding, limit = 20
     tokenizer.clearMergeCache()
   }
 
-  const tokens: Token[] = []
-  const decoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true })
-  let end = 0
-  const visible = Math.min(ids.length, Math.floor(limit))
-  for (let i = 0; i < visible; i++) {
-    const id = ids[i]
-    const rank = ranks[id]
-    const bytes = typeof rank === 'string' ? encoder.encode(rank) : Uint8Array.from(rank)
-    const start = end
-    // Stream across token boundaries to avoid emitting U+FFFD for byte
-    // fragments. Slice the source so even unpaired surrogates are preserved.
-    end += decoder.decode(bytes, { stream: true }).length
-    tokens.push({ id, text: text.slice(start, end), bytes: Array.from(bytes), start, end })
-  }
-  return { count: ids.length, tokens, truncated: tokens.length < ids.length }
+  return readPage(text, ids, ranks, limit, offset)
 }

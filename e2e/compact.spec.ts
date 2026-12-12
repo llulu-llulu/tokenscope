@@ -1,0 +1,68 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const version = (page: Page, name: 'A' | 'B') => page.getByRole('textbox', { name: '版本 ' + name })
+const menu = (page: Page) => page.getByRole('button', { name: 'JSON 工具' })
+async function compact(page: Page) {
+  await menu(page).click()
+  await page.getByRole('button', { name: /^精简 JSON/ }).click()
+}
+
+test('精简版本 A 的 JSON 到 B，保留原文、精度和撤销记录', async ({ page }) => {
+  await page.goto('./#compare')
+  const a = version(page, 'A')
+  const b = version(page, 'B')
+  const original = '{\n  "n": 9007199254740993,\n  "n": 1e+20,\n  "key": "a  b"\n}'
+  await a.fill(original)
+  await b.fill('保留的版本 B')
+  await compact(page)
+  await expect(a).toHaveValue(original)
+  await expect(b).toHaveValue('{"n":9007199254740993,"n":1e+20,"key":"a  b"}')
+  await expect(page.locator('.summary strong')).toHaveText(/^节省 \d+ Tokens$/)
+  await compact(page)
+  await expect(page.getByRole('status')).toHaveText('版本 B 已是精简结果')
+  await page.getByRole('button', { name: '撤销上次操作' }).click()
+  await expect(a).toHaveValue(original)
+  await expect(b).toHaveValue('保留的版本 B')
+})
+
+test('无效 JSON 不覆盖版本 B，不在通知中回显输入', async ({ page }) => {
+  await page.goto('./#compare')
+  const a = version(page, 'A')
+  const b = version(page, 'B')
+  const invalid = '{"private": "keep this secret",}'
+  await a.fill(invalid)
+  await b.fill('保留的版本 B')
+  await compact(page)
+  await expect(page.getByRole('status')).toHaveText('版本 A 的 JSON 格式有误，未修改版本 B')
+  await expect(a).toHaveValue(invalid)
+  await expect(b).toHaveValue('保留的版本 B')
+})
+
+test('窄屏加载 JSON 示例，精简后可以重置和撤销', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 820 })
+  await page.goto('./#compare')
+  const a = version(page, 'A')
+  const b = version(page, 'B')
+  const initialA = await a.inputValue()
+  const initialB = await b.inputValue()
+  await menu(page).click()
+  const sample = page.getByRole('button', { name: /^载入 JSON 示例/ })
+  await expect(sample).toBeInViewport({ ratio: 1 })
+  await sample.click()
+  const demo = await a.inputValue()
+  await expect(b).toHaveValue(demo)
+  await expect(page.locator('.summary strong')).toHaveText('用量相同')
+  await compact(page)
+  const result = await b.inputValue()
+  expect(result.length).toBeLessThan(demo.length)
+  expect(result).toContain('"id":9007199254740993')
+  await expect(a).toHaveValue(demo)
+  await expect(page.locator('.summary strong')).toHaveText(/^节省 \d+ Tokens$/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.getByRole('button', { name: '重置为示例' }).click()
+  await expect(a).toHaveValue(initialA)
+  await expect(b).toHaveValue(initialB)
+  await page.getByRole('button', { name: '撤销上次操作' }).click()
+  await expect(a).toHaveValue(demo)
+  await expect(b).toHaveValue(result)
+})

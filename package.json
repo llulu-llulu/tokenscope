@@ -1,6 +1,6 @@
 {
   "name": "tokenscope",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local-first tokenizer lab and prompt budget CLI",
   "private": true,
   "type": "module",
@@ -18,7 +18,8 @@
     "format": "prettier --write src tests cli mcp scripts build e2e *.ts index.html",
     "mcp": "node --import tsx mcp/index.ts",
     "standalone": "node --import tsx scripts/standalone.ts",
-    "check": "npm run build && npm run standalone && npm test && npm run e2e"
+    "check": "npm run build && npm run standalone && npm test && npm run e2e",
+    "crosscheck": "node --import tsx scripts/crosscheck.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

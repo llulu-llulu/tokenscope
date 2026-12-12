@@ -15,6 +15,9 @@ export interface Analysis {
   /** Always the full count, even when the display has been limited. */
   count: number
   tokens: Token[]
+  /** All tokens grouped by UTF-8 byte length (1–7, then 8+). Omitted in count-only mode. */
+  histogram?: number[]
+  /** True whenever the returned page does not contain every token. */
   truncated: boolean
 }
 
@@ -22,6 +25,7 @@ export interface AnalyzeRequest {
   text: string
   encoding: Encoding
   limit: number
+  offset: number
 }
 
 export type AnalyzeResponse = { result: Analysis } | { error: string }
