@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "TokenScope 分词实验室",
+  "short_name": "TokenScope",
+  "lang": "zh-CN",
+  "description": "在本地查看分词结果、对比提示词与检查上下文预算。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#6546e8",
+  "icons": [
+    { "src": "logo.svg", "type": "image/svg+xml", "sizes": "any" }
+  ]
+}

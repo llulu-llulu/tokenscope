@@ -1,0 +1,15 @@
+import { analyzeDirect } from './direct.ts'
+import type { AnalyzeRequest, AnalyzeResponse } from './types.ts'
+
+const scope = self as unknown as DedicatedWorkerGlobalScope
+
+scope.onmessage = async ({ data }: MessageEvent<AnalyzeRequest>) => {
+  const { text, encoding, limit } = data
+  try {
+    const result = await analyzeDirect(text, encoding, limit)
+    scope.postMessage({ result } satisfies AnalyzeResponse)
+  } catch (cause) {
+    const error = cause instanceof Error ? cause.message : String(cause)
+    scope.postMessage({ error } satisfies AnalyzeResponse)
+  }
+}
